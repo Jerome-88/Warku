@@ -1,0 +1,13 @@
+node_modules
+.next
+dist
+.turbo
+*.log
+.env
+.env.local
+.env.*.local
+wa-session/
+*.db
+*.db-journal
+.DS_Store
+coverage

@@ -1,0 +1,45 @@
+{
+  "name": "@warku/api",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file=../../.env -r tsx/cjs --watch src/app.ts",
+    "build": "tsc",
+    "start": "node dist/app.js",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.27.0",
+    "@aws-sdk/client-s3": "^3.0.0",
+    "@fastify/cookie": "^9.3.1",
+    "@fastify/cors": "^9.0.1",
+    "@fastify/multipart": "^8.3.0",
+    "@fastify/rate-limit": "^9.1.0",
+    "@google/generative-ai": "^0.24.1",
+    "@hapi/boom": "^10.0.1",
+    "@types/pdfkit": "^0.17.6",
+    "@warku/database": "workspace:*",
+    "@warku/shared": "workspace:*",
+    "@whiskeysockets/baileys": "^6.7.0",
+    "bcrypt": "^5.1.1",
+    "exceljs": "^4.4.0",
+    "fastify": "^4.28.0",
+    "fastify-plugin": "^4.5.1",
+    "ioredis": "^5.3.2",
+    "jsonwebtoken": "^9.0.2",
+    "midtrans-client": "^1.3.1",
+    "pdfkit": "^0.18.0",
+    "pino": "^9.0.0",
+    "qrcode-terminal": "^0.12.0",
+    "socket.io": "^4.7.5",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^5.0.2",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.0.0",
+    "@types/qrcode-terminal": "^0.12.2",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}

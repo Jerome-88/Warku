@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  KASIR
+}
+
+enum Unit {
+  pcs
+  kg
+  liter
+  pak
+  karton
+  gram
+  ml
+}
+
+enum PricingTier {
+  RETAIL
+  GROSIR
+  MEMBER
+}
+
+enum POStatus {
+  DRAFT
+  SENT
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  VOID_REVERSAL
+  RETURN_IN
+  RETURN_OUT
+  OPNAME
+  ADJUSTMENT
+}
+
+enum PaymentMethod {
+  CASH
+  QRIS
+  TRANSFER
+  KASBON
+}
+
+enum TransactionStatus {
+  COMPLETED
+  VOIDED
+  HELD
+}
+
+enum WAOrderStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  ELECTRICITY
+  RENT
+  SALARY
+  PACKAGING
+  TRANSPORT
+  OTHER
+}
+
+enum NotificationType {
+  LOW_STOCK
+  EXPIRY
+  WA_ORDER
+  PRICE_CHANGE
+  SHIFT_DISCREPANCY
+}
+
+enum CashFlowType {
+  IN
+  OUT
+}
+
+enum CashFlowCategory {
+  SALES_CASH
+  SALES_TRANSFER
+  SALES_QRIS
+  VOID_REVERSAL
+  OPERATIONAL
+  MANUAL
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role
+  ownerPinHash String?  @map("owner_pin_hash")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  shifts           Shift[]
+  transactions     Transaction[]
+  purchaseOrders   PurchaseOrder[]
+  stockMovements   StockMovement[]
+  expenses         Expense[]
+  waOrderApprovals WAOrder[]    @relation("ApprovedBy")
+  voidedTx         Transaction[] @relation("VoidedBy")
+  activityLogs     ActivityLog[]
+  refreshTokens    RefreshToken[]
+  cashFlows        CashFlow[]
+
+  @@map("users")
+}
+
+model ProductCategory {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  products  Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  barcode     String?  @unique
+  categoryId  String?  @map("category_id")
+  unit        Unit
+  description String?
+  imageUrl    String?  @map("image_url")
+  minStock    Decimal  @default(0) @map("min_stock") @db.Decimal(10, 3)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  category         ProductCategory?  @relation(fields: [categoryId], references: [id])
+  prices           ProductPrice[]
+  batches          PurchaseBatch[]
+  stockMovements   StockMovement[]
+  transactionItems TransactionItem[]
+  poItems          PurchaseOrderItem[]
+  waitingList      PreOrderWaiting[]
+
+  @@map("products")
+}
+
+model ProductPrice {
+  id            String      @id @default(uuid())
+  productId     String      @map("product_id")
+  tier          PricingTier
+  minQty        Decimal     @default(1) @map("min_qty") @db.Decimal(10, 3)
+  price         Decimal     @db.Decimal(15, 2)
+  isActive      Boolean     @default(true) @map("is_active")
+  effectiveFrom DateTime    @default(now()) @map("effective_from")
+
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("product_prices")
+}
+
+model Supplier {
+  id           String   @id @default(uuid())
+  name         String
+  phone        String?
+  address      String?
+  paymentTerms Int      @default(0) @map("payment_terms")
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  purchaseOrders PurchaseOrder[]
+  batches        PurchaseBatch[]
+
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id               String    @id @default(uuid())
+  supplierId       String    @map("supplier_id")
+  poNumber         String    @unique @map("po_number")
+  status           POStatus  @default(DRAFT)
+  expectedDelivery DateTime? @map("expected_delivery")
+  notes            String?
+  createdBy        String    @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  creator  User                @relation(fields: [createdBy], references: [id])
+  items    PurchaseOrderItem[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id            String   @id @default(uuid())
+  poId          String   @map("po_id")
+  productId     String   @map("product_id")
+  expectedQty   Decimal  @map("expected_qty") @db.Decimal(10, 3)
+  expectedPrice Decimal  @map("expected_price") @db.Decimal(15, 2)
+  receivedQty   Decimal  @default(0) @map("received_qty") @db.Decimal(10, 3)
+  actualPrice   Decimal? @map("actual_price") @db.Decimal(15, 2)
+
+  po      PurchaseOrder @relation(fields: [poId], references: [id])
+  product Product       @relation(fields: [productId], references: [id])
+  batches PurchaseBatch[]
+
+  @@map("purchase_order_items")
+}
+
+model PurchaseBatch {
+  id            String    @id @default(uuid())
+  productId     String    @map("product_id")
+  poItemId      String?   @map("po_item_id")
+  supplierId    String?   @map("supplier_id")
+  purchasePrice Decimal   @map("purchase_price") @db.Decimal(15, 2)
+  quantity      Decimal   @db.Decimal(10, 3)
+  remainingQty  Decimal   @map("remaining_qty") @db.Decimal(10, 3)
+  expiryDate    DateTime? @map("expiry_date") @db.Date
+  batchNumber   String?   @map("batch_number")
+  receivedAt    DateTime  @default(now()) @map("received_at")
+
+  product        Product            @relation(fields: [productId], references: [id])
+  poItem         PurchaseOrderItem? @relation(fields: [poItemId], references: [id])
+  supplier       Supplier?          @relation(fields: [supplierId], references: [id])
+  stockMovements StockMovement[]
+  transactionItems TransactionItem[]
+
+  @@map("purchase_batches")
+}
+
+model StockMovement {
+  id            String            @id @default(uuid())
+  productId     String            @map("product_id")
+  batchId       String?           @map("batch_id")
+  type          StockMovementType
+  qtyChange     Decimal           @map("qty_change") @db.Decimal(10, 3)
+  referenceId   String?           @map("reference_id")
+  referenceType String?           @map("reference_type")
+  notes         String?
+  createdBy     String?           @map("created_by")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  product Product        @relation(fields: [productId], references: [id])
+  batch   PurchaseBatch? @relation(fields: [batchId], references: [id])
+  creator User?          @relation(fields: [createdBy], references: [id])
+
+  @@map("stock_movements")
+}
+
+model Shift {
+  id                 String    @id @default(uuid())
+  kasirId            String    @map("kasir_id")
+  status             String    @default("OPEN")
+  openingCash        Decimal   @map("opening_cash") @db.Decimal(15, 2)
+  closingCashCounted Decimal?  @map("closing_cash_counted") @db.Decimal(15, 2)
+  expectedCash       Decimal?  @map("expected_cash") @db.Decimal(15, 2)
+  discrepancy        Decimal?  @db.Decimal(15, 2)
+  openedAt           DateTime  @default(now()) @map("opened_at")
+  closedAt           DateTime? @map("closed_at")
+
+  kasir        User          @relation(fields: [kasirId], references: [id])
+  transactions Transaction[]
+
+  @@map("shifts")
+}
+
+model Transaction {
+  id              String            @id @default(uuid())
+  shiftId         String            @map("shift_id")
+  kasirId         String            @map("kasir_id")
+  customerId      String?           @map("customer_id")
+  waOrderId       String?           @map("wa_order_id")
+  status          TransactionStatus @default(COMPLETED)
+  pricingTier     PricingTier       @default(RETAIL) @map("pricing_tier")
+  subtotal        Decimal           @db.Decimal(15, 2)
+  discountAmount  Decimal           @default(0) @map("discount_amount") @db.Decimal(15, 2)
+  total           Decimal           @db.Decimal(15, 2)
+  paymentMethod   PaymentMethod     @map("payment_method")
+  cashTendered    Decimal?          @map("cash_tendered") @db.Decimal(15, 2)
+  changeAmount    Decimal?          @map("change_amount") @db.Decimal(15, 2)
+  midtransOrderId String?           @map("midtrans_order_id")
+  notes           String?
+  createdAt       DateTime          @default(now()) @map("created_at")
+  voidedAt        DateTime?         @map("voided_at")
+  voidedBy        String?           @map("voided_by")
+
+  shift    Shift           @relation(fields: [shiftId], references: [id])
+  kasir    User            @relation(fields: [kasirId], references: [id])
+  customer Customer?       @relation(fields: [customerId], references: [id])
+  waOrder  WAOrder?        @relation(fields: [waOrderId], references: [id])
+  voider   User?           @relation("VoidedBy", fields: [voidedBy], references: [id])
+  items    TransactionItem[]
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id             String  @id @default(uuid())
+  transactionId  String  @map("transaction_id")
+  productId      String  @map("product_id")
+  batchId        String? @map("batch_id")
+  qty            Decimal @db.Decimal(10, 3)
+  unitPrice      Decimal @map("unit_price") @db.Decimal(15, 2)
+  hppPrice       Decimal @map("hpp_price") @db.Decimal(15, 2)
+  discountAmount Decimal @default(0) @map("discount_amount") @db.Decimal(15, 2)
+  subtotal       Decimal @db.Decimal(15, 2)
+
+  transaction Transaction    @relation(fields: [transactionId], references: [id])
+  product     Product        @relation(fields: [productId], references: [id])
+  batch       PurchaseBatch? @relation(fields: [batchId], references: [id])
+
+  @@map("transaction_items")
+}
+
+model Customer {
+  id            String      @id @default(uuid())
+  name          String
+  phone         String?     @unique
+  address       String?
+  customerType  PricingTier @default(RETAIL) @map("customer_type")
+  loyaltyPoints Int         @default(0) @map("loyalty_points")
+  notes         String?
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  transactions Transaction[]
+  credits      CustomerCredit[]
+  waOrders     WAOrder[]
+
+  @@map("customers")
+}
+
+model CustomerCredit {
+  id            String   @id @default(uuid())
+  customerId    String   @map("customer_id")
+  transactionId String?  @map("transaction_id")
+  type          String
+  amount        Decimal  @db.Decimal(15, 2)
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@map("customer_credits")
+}
+
+model WAOrder {
+  id             String        @id @default(uuid())
+  customerPhone  String        @map("customer_phone")
+  customerId     String?       @map("customer_id")
+  status         WAOrderStatus @default(PENDING_APPROVAL)
+  itemsSnapshot  Json          @map("items_snapshot")
+  total          Decimal       @db.Decimal(15, 2)
+  notes          String?
+  rejectedReason String?       @map("rejected_reason")
+  approvedBy     String?       @map("approved_by")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  customer     Customer?     @relation(fields: [customerId], references: [id])
+  approver     User?         @relation("ApprovedBy", fields: [approvedBy], references: [id])
+  transactions Transaction[]
+
+  @@map("wa_orders")
+}
+
+model Expense {
+  id          String          @id @default(uuid())
+  category    ExpenseCategory
+  description String
+  amount      Decimal         @db.Decimal(15, 2)
+  expenseDate DateTime        @map("expense_date") @db.Date
+  receiptUrl  String?         @map("receipt_url")
+  recordedBy  String          @map("recorded_by")
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  recorder User @relation(fields: [recordedBy], references: [id])
+
+  @@map("expenses")
+}
+
+model Notification {
+  id            String           @id @default(uuid())
+  type          NotificationType
+  referenceId   String?          @map("reference_id")
+  referenceType String?          @map("reference_type")
+  message       String
+  isRead        Boolean          @default(false) @map("is_read")
+  targetRole    String           @map("target_role")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  @@map("notifications")
+}
+
+model PreOrderWaiting {
+  id            String   @id @default(uuid())
+  productId     String   @map("product_id")
+  customerPhone String   @map("customer_phone")
+  qty           Decimal  @db.Decimal(10, 3)
+  notified      Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("pre_order_waiting")
+}
+
+model ActivityLog {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  actionType   String   @map("action_type")
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  ipAddress    String?  @map("ip_address")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("activity_logs")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model CashFlow {
+  id            String          @id @default(uuid())
+  type          CashFlowType
+  category      CashFlowCategory
+  amount        Decimal          @db.Decimal(15, 2)
+  referenceId   String?          @map("reference_id")
+  referenceType String?          @map("reference_type")
+  notes         String?
+  flowDate      DateTime         @map("flow_date") @db.Date
+  createdBy     String?          @map("created_by")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  creator User? @relation(fields: [createdBy], references: [id])
+
+  @@index([flowDate])
+  @@map("cash_flows")
+}
